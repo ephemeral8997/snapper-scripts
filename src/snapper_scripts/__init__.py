@@ -1,11 +1,16 @@
 import argparse
 import btrfsutil
 import configparser
+import logging
 import os
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+# Setup logging
+logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG = "/etc/snapper-scripts.conf"
 CONFIRM = "CONFIRM"
@@ -14,6 +19,7 @@ CONFIRM = "CONFIRM"
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dry-run", action="store_true", help="just print the actions")
+    common.add_argument("-f", "--force", action="store_true", help="force execution")
     common.add_argument(
         "-c",
         "--config",
@@ -51,6 +57,11 @@ def build_parser():
     )
     delete.set_defaults(func=cmd_delete)
 
+    check = sub.add_parser(
+        "check", parents=[common], help="list stale snapshot folders"
+    )
+    check.set_defaults(func=cmd_check)
+
     return parser
 
 
@@ -77,9 +88,21 @@ def device(config):
 
 
 def do(dry, text, fn, *args, **kwargs):
-    print(f"{'[DRY-RUN] ' if dry else ''}{text}")
+    logger.info(f"{'[DRY-RUN] ' if dry else ''}{text}")
     if not dry:
         return fn(*args, **kwargs)
+
+
+def run_command(cmd, dry=False, check=True):
+    logger.info(f"{'[DRY-RUN] ' if dry else ''}Running: {' '.join(cmd)}")
+    if dry:
+        return None
+    try:
+        return subprocess.run(cmd, check=check, capture_output=True, text=True)
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Command failed: {' '.join(cmd)}")
+        logger.error(f"Stderr: {e.stderr}")
+        raise
 
 
 def ensure_dir(path, dry):
@@ -100,9 +123,9 @@ def mount_root(config, dry):
     cmd.append(str(target))
 
     try:
-        do(dry, " ".join(cmd), subprocess.run, cmd, check=True)
+        run_command(cmd, dry=dry)
     except subprocess.CalledProcessError:
-        print(f"unable to mount {target}")
+        logger.error(f"unable to mount {target}")
         return False
     return True
 
@@ -110,10 +133,12 @@ def mount_root(config, dry):
 # rollback
 
 
-def confirm():
+def confirm(force=False):
+    if force:
+        return True
     try:
         answer = input(
-            f"Are you SURE you want to rollback? Type '{CONFIRM}' to continue: "
+            f"Are you SURE you want to proceed? Type '{CONFIRM}' to continue: "
         )
     except KeyboardInterrupt:
         return False
@@ -147,19 +172,19 @@ def rollback(snap_id, config, dry):
             subvol,
         )
     except (FileNotFoundError, btrfsutil.BtrfsUtilError) as e:
-        print(f"rollback failed: {e}")
+        logger.error(f"rollback failed: {e}")
         restore_main(subvol, old, dry)
         return False
 
-    print(f"{'[DRY-RUN] ' if dry else ''}Rollback to {src} complete. Reboot to finish")
-    print(f"Previous root kept as {old}. After rebooting, delete it with:")
-    print(f"  btrfs subvolume delete {old}")
+    logger.info(f"Rollback to {src} complete. Reboot to finish")
+    logger.info(f"Previous root kept as {old}. After rebooting, delete it with:")
+    logger.info(f"  btrfs subvolume delete {old}")
     return True
 
 
 def cmd_rollback(args, config):
-    if not confirm():
-        print("Bad confirmation, exiting...")
+    if not confirm(args.force):
+        logger.error("Bad confirmation, exiting...")
         return 1
     if not mount_root(config, args.dry_run):
         return 1
@@ -235,21 +260,25 @@ def delete(folder, dry):
 def cmd_clean(args, config):
     if not mount_root(config, args.dry_run):
         return 1
+    
+    if not args.dry_run and not confirm(args.force):
+        logger.error("Bad confirmation, exiting...")
+        return 1
 
     snaps = snapshots_dir(config)
     if not snaps.is_dir():
-        print(f"{snaps} not found, is your btrfs root mounted?")
+        logger.error(f"{snaps} not found, is your btrfs root mounted?")
         return 1
 
     stale = find_stale(snaps)
     if not stale:
-        print("No stale folders found")
+        logger.info("No stale folders found")
         return 0
 
-    print(f"Found {len(stale)} stale folder(s): {', '.join(f.name for f in stale)}")
+    logger.info(f"Found {len(stale)} stale folder(s): {', '.join(f.name for f in stale)}")
     failed = [f for f in stale if not delete(f, args.dry_run)]
     for f in failed:
-        print(f"still exists: {f}")
+        logger.error(f"still exists: {f}")
     return 1 if failed else 0
 
 
@@ -261,7 +290,7 @@ def cmd_delete(args, config):
     if snapper_args and snapper_args[0] == "--":
         snapper_args = snapper_args[1:]
     if not snapper_args:
-        print("nothing to delete, pass snapper delete arguments")
+        logger.error("nothing to delete, pass snapper delete arguments")
         return 1
 
     ok = True
@@ -272,14 +301,26 @@ def cmd_delete(args, config):
             subprocess.run,
             ["snapper", "delete", *snapper_args],
             check=True,
+            capture_output=True,
+            text=True,
         )
     except subprocess.CalledProcessError as e:
-        print(f"snapper delete failed: {e}")
+        logger.error(f"snapper delete failed: {e.stderr}")
         ok = False
 
     # run clean even if snapper failed, it may have left stale folders behind
     cleaned = cmd_clean(args, config)
     return 0 if ok and cleaned == 0 else 1
+
+
+def cmd_check(args, config):
+    path = snapshots_dir(config)
+    stale = find_stale(path)
+    if not stale:
+        logger.info("No stale folders found")
+    else:
+        logger.info(f"Found {len(stale)} stale folder(s): {', '.join(f.name for f in stale)}")
+    return 0
 
 
 def main():

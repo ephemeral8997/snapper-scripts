@@ -1,12 +1,12 @@
 [project]
 name = "snapper-scripts"
-version = "0.0.1"
+version = "0.0.2"
 description = "Utilities for Snapper on Arch-like Btrfs flat layouts."
 readme = "README.md"
 authors = [
     { name = "Mazen Ahmed", email = "mazen001.ahmed001@gmail.com" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 dependencies = [
     "btrfsutil>=7.1",
 ]
@@ -15,5 +15,5 @@ dependencies = [
 snapper-scripts = "snapper_scripts:main"
 
 [build-system]
-requires = ["uv_build>=0.12.23,<0.13.0"]
-build-backend = "uv_build"
+requires = ["hatchling"]
+build-backend = "hatchling.build"

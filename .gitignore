@@ -7,10 +7,24 @@ wheels/
 *.egg-info
 .python-version
 uv.lock
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.eggs/
 
 # Virtual environments
 .venv
+env/
+venv/
 
-# VSCode
+# Arch Linux / makepkg build artifacts
+/pkg/
+/src/snapper-scripts-*/
+/src/*.tar.gz
+*.pkg.tar.*
+*.tar.gz
+
+# IDEs and Editors
 .vscode/
 *.code-workspace
+.idea/

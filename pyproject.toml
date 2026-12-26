@@ -1,6 +1,6 @@
 [project]
 name = "snapper-scripts"
-version = "0.0.2"
+version = "0.0.3"
 description = "Utilities for Snapper on Arch-like Btrfs flat layouts."
 readme = "README.md"
 authors = [

@@ -1,6 +1,6 @@
 # Maintainer: Mazen Ahmed <mazen001.ahmed001@gmail.com>
 pkgname=snapper-scripts
-pkgver=0.0.2
+pkgver=0.0.3
 pkgrel=1
 pkgdesc="Utilities for Snapper on Arch-like Btrfs flat layouts."
 arch=('any')

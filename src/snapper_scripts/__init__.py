@@ -87,8 +87,8 @@ def device(config):
 # shared
 
 
-def do(dry, text, fn, *args, **kwargs):
-    logger.info(f"{'[DRY-RUN] ' if dry else ''}{text}")
+def do(dry, log_text, fn, *args, **kwargs):
+    logger.info(f"{'[DRY-RUN] ' if dry else ''}{log_text}")
     if not dry:
         return fn(*args, **kwargs)
 
